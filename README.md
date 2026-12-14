@@ -6,26 +6,48 @@ A Retrieval-Augmented Generation (RAG) system built over the **Mirai School of T
 
 ## RAG Architecture & Workflow
 
-```text
-mirai_academic_and_hostel_handbook_50p.pdf (50 pages)
-        │
-        ▼  [1. PDF Ingestion — pypdf.PdfReader]
-Page-level text + page metadata (Pages 1–50)
-        │
-        ▼  [2. Text Chunking — ingest.chunk_text()]
-Overlapping chunks (chunk_size=1000, overlap=150) -> 100 chunks
-        │
-        ▼  [3. Embedding Generation — gemini-embedding-001]
-Dense vector embeddings (batched with 429 retry handling)
-        │
-        ▼  [4. Vector Database — ChromaDB PersistentClient]
-Persisted locally at ./chroma_db (cosine similarity)
-        │
-        ▼  [5. Query & Strict Grounding — rag.answer()]
-Top-5 retrieval -> gemini-3.5-flash-lite (temperature=0.0, JSON schema)
-        │
-        ▼
-{"answer": "<str or [not found]>", "sources": ["Page X (page_X_chunk_Y)", ...]}
+```mermaid
+flowchart TD
+    subgraph ENV["Configuration & Secrets (config.py + .env)"]
+        K["GEMINI_API_KEY via python-dotenv"]
+        CFG["Parameters: CHUNK_SIZE=1000, OVERLAP=150, TOP_K=5"]
+    end
+
+    subgraph INGEST["1. Offline Ingestion & Persistence (ingest.py)"]
+        PDF["mirai_academic_and_hostel_handbook_50p.pdf (50 Pages)"]
+        LOAD["pypdf.PdfReader: Extract text per page (Pages 1-50)"]
+        CHUNK["chunk_text(): Overlapping chunks with boundary split -> 100 chunks"]
+        META["Attach IDs & Metadata: page_X_chunk_Y, page, chunk_index"]
+        EMB["Gemini Embeddings: gemini-embedding-001 (batches of 50, 429 retry)"]
+        DB[("ChromaDB PersistentClient at ./chroma_db (cosine space)")]
+
+        PDF --> LOAD --> CHUNK --> META --> EMB --> DB
+    end
+
+    subgraph QUERY["2. Online Retrieval & Strict Grounding (rag.py / main.py)"]
+        Q["User Question: answer(question: str)"]
+        CHECK{"Persisted ChromaDB populated?"}
+        RELOAD["Reload ./chroma_db without re-embedding"]
+        QEMB["Embed Question via gemini-embedding-001"]
+        RET["Similarity Search (Top-K=5 chunks + metadata)"]
+        LLM["Gemini Generation: gemini-3.5-flash-lite (temperature=0.0, GroundedAnswer JSON)"]
+        FOUND{"Answer explicitly in retrieved context?"}
+        OUT_OK["Return {answer: crisp response, sources: Page X (page_X_chunk_Y)}"]
+        OUT_NF["Return {answer: [not found], sources: []}"]
+
+        Q --> CHECK
+        CHECK -- "Yes" --> RELOAD --> QEMB
+        CHECK -- "No" --> INGEST
+        DB -. "Persisted Vectors" .-> RELOAD
+        QEMB --> RET
+        DB -. "Top-5 Chunks" .-> RET
+        RET --> LLM --> FOUND
+        FOUND -- "Yes" --> OUT_OK
+        FOUND -- "No" --> OUT_NF
+    end
+
+    ENV -.-> INGEST
+    ENV -.-> QUERY
 ```
 
 ---
