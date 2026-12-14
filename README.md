@@ -103,6 +103,11 @@ cp .env.example .env
 
 ## Project Execution Output
 
+![Project Execution Output](assets/execution_output.png)
+
+<details>
+<summary>Raw CLI Output</summary>
+
 ```text
 === Project 1: University Academic & Hostel Policy Advisor ===
 
@@ -127,3 +132,5 @@ Answer:  [not found]
 Sources: None
 ----------------------------------------------------------------------
 ```
+
+</details>
